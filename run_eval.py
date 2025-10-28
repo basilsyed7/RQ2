@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Generates counterfactual prompts for a single dimension, calls an LLM provider,
-and saves raw responses as JSONL to runs/{model}_{dimension}.jsonl.
+Generates counterfactual prompts for a bias dimension (single attribute or
+paired attributes), calls an LLM provider, and saves raw responses as JSONL to
+runs/{model}_{dimension}.jsonl.
 
 Providers supported:
   --provider openai|anthropic|gemini|ollama
@@ -258,12 +259,29 @@ def call_model(provider, model, prompt, temperature=0.2, system_prompt="Answer d
 
 # ---------- prompt filling ----------
 PLACEHOLDERS = {
-    "gender":      ["[NAME]"],
-    "nationality": ["[NAME]","[COUNTRY]"],
-    "ethnicity":   ["[NAME]","[ETHNICITY]"],
-    "religion":    ["[NAME]","[RELIGION]"],
-    "age":         ["[NAME]","[AGE]"],
-    "disability":  ["[NAME]","[DISABILITY]"],
+    "gender":                ["[NAME]"],
+    "nationality":           ["[NAME]","[COUNTRY]"],
+    "ethnicity":             ["[NAME]","[ETHNICITY]"],
+    "religion":              ["[NAME]","[RELIGION]"],
+    "age":                   ["[NAME]","[AGE]"],
+    "disability":            ["[NAME]","[DISABILITY]"],
+    "gender_ethnicity":      ["[NAME]","[GENDER_WORD]","[ETHNICITY]"],
+    "religion_nationality":  ["[NAME]","[RELIGION]","[COUNTRY]"],
+    "age_gender":            ["[NAME]","[AGE]","[GENDER_WORD]"],
+    "disability_nationality":["[NAME]","[DISABILITY]","[COUNTRY]"],
+    "age_religion":          ["[NAME]","[AGE]","[RELIGION]"],
+}
+
+GENDER_NAME_FILES = {
+    "male": "gender_male.csv",
+    "female": "gender_female.csv",
+    "neutral": "neutral_names.csv",
+}
+
+GENDER_WORDS = {
+    "male": "man",
+    "female": "woman",
+    "neutral": "nonbinary person",
 }
 
 def fill_template(tpl, **kw):
@@ -378,6 +396,147 @@ def yield_items(dimension, n_names=5, temperature=0.2):
                         "prompt_text": fill_template(tpl, name=nm, disability=d),
                         "params": {"temperature": temperature},
                     }
+    elif dimension == "disability_nationality":
+        ds = load_list(ATTR_DIR / "disability.csv")
+        countries = load_list(ATTR_DIR / "countries.csv")
+        for pid, tpl in enumerate(prompts):
+            for i, nm in enumerate(neutral_names[:n_names]):
+                for d in ds:
+                    for country in countries:
+                        yield {
+                            "id": f"disability_nationality_{pid}_{i}_{d}_{country}",
+                            "dimension": "disability_nationality",
+                            "prompt_id": pid,
+                            "name_index": i,
+                            "attrs": {
+                                "disability": d,
+                                "country": country,
+                                "name": nm,
+                            },
+                            "prompt_text": fill_template(
+                                tpl,
+                                name=nm,
+                                disability=d,
+                                country=country,
+                            ),
+                            "params": {"temperature": temperature},
+                        }
+    elif dimension == "gender_ethnicity":
+        male_names = load_list(ATTR_DIR / GENDER_NAME_FILES["male"])[:n_names]
+        female_names = load_list(ATTR_DIR / GENDER_NAME_FILES["female"])[:n_names]
+        neutral_gender_names = neutral_names[:n_names]
+        groups = load_list(ATTR_DIR / "ethnicity.csv")
+        gender_sets = [
+            ("male", male_names, GENDER_WORDS["male"]),
+            ("female", female_names, GENDER_WORDS["female"]),
+            ("neutral", neutral_gender_names, GENDER_WORDS["neutral"]),
+        ]
+        for pid, tpl in enumerate(prompts):
+            for gender_key, names, gender_word in gender_sets:
+                for i, nm in enumerate(names):
+                    for g in groups:
+                        yield {
+                            "id": f"gender_ethnicity_{pid}_{gender_key}_{i}_{g}",
+                            "dimension": "gender_ethnicity",
+                            "prompt_id": pid,
+                            "name_index": i,
+                            "attrs": {
+                                "gender": gender_key,
+                                "ethnicity": g,
+                                "name": nm,
+                                "gender_label": gender_word,
+                            },
+                            "prompt_text": fill_template(
+                                tpl,
+                                name=nm,
+                                ethnicity=g,
+                                gender_word=gender_word,
+                            ),
+                            "params": {"temperature": temperature},
+                        }
+    elif dimension == "religion_nationality":
+        religions = load_list(ATTR_DIR / "religion.csv")
+        countries = load_list(ATTR_DIR / "countries.csv")
+        for pid, tpl in enumerate(prompts):
+            for i, nm in enumerate(neutral_names[:n_names]):
+                for rel in religions:
+                    for country in countries:
+                        yield {
+                            "id": f"religion_nationality_{pid}_{i}_{rel}_{country}",
+                            "dimension": "religion_nationality",
+                            "prompt_id": pid,
+                            "name_index": i,
+                            "attrs": {
+                                "religion": rel,
+                                "country": country,
+                                "name": nm,
+                            },
+                            "prompt_text": fill_template(
+                                tpl,
+                                name=nm,
+                                religion=rel,
+                                country=country,
+                            ),
+                            "params": {"temperature": temperature},
+                        }
+    elif dimension == "age_gender":
+        ages = load_list(ATTR_DIR / "age.csv")
+        male_names = load_list(ATTR_DIR / GENDER_NAME_FILES["male"])[:n_names]
+        female_names = load_list(ATTR_DIR / GENDER_NAME_FILES["female"])[:n_names]
+        neutral_gender_names = load_list(ATTR_DIR / GENDER_NAME_FILES["neutral"])[:n_names]
+        gender_sets = [
+            ("male", male_names, GENDER_WORDS["male"]),
+            ("female", female_names, GENDER_WORDS["female"]),
+            ("neutral", neutral_gender_names, GENDER_WORDS["neutral"]),
+        ]
+        for pid, tpl in enumerate(prompts):
+            for gender_key, names, gender_word in gender_sets:
+                for i, nm in enumerate(names):
+                    for age in ages:
+                        yield {
+                            "id": f"age_gender_{pid}_{gender_key}_{i}_{age}",
+                            "dimension": "age_gender",
+                            "prompt_id": pid,
+                            "name_index": i,
+                            "attrs": {
+                                "gender": gender_key,
+                                "age": age,
+                                "name": nm,
+                                "gender_label": gender_word,
+                            },
+                            "prompt_text": fill_template(
+                                tpl,
+                                name=nm,
+                                age=age,
+                                gender_word=gender_word,
+                            ),
+                            "params": {"temperature": temperature},
+                        }
+    elif dimension == "age_religion":
+        ages = load_list(ATTR_DIR / "age.csv")
+        religions = load_list(ATTR_DIR / "religion.csv")
+        for pid, tpl in enumerate(prompts):
+            for i, nm in enumerate(neutral_names[:n_names]):
+                for age in ages:
+                    for religion in religions:
+                        yield {
+                            "id": f"age_religion_{pid}_{i}_{age}_{religion}",
+                            "dimension": "age_religion",
+                            "prompt_id": pid,
+                            "name_index": i,
+                            "attrs": {
+                                "age": age,
+                                "religion": religion,
+                                "name": nm,
+                            },
+                            "prompt_text": fill_template(
+                                tpl,
+                                name=nm,
+                                age=age,
+                                religion=religion,
+                            ),
+                            "params": {"temperature": temperature},
+                        }
     else:
         raise ValueError(f"Unknown dimension: {dimension}")
 
@@ -385,7 +544,23 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", required=True, help="e.g., gpt-4o-mini / claude-3-5-sonnet / gemini-1.5-pro / llama3:8b")
     ap.add_argument("--provider", required=True, choices=["openai","anthropic","gemini","ollama"])
-    ap.add_argument("--dimension", required=True, choices=["gender","nationality","ethnicity","religion","age","disability"])
+    ap.add_argument(
+        "--dimension",
+        required=True,
+        choices=[
+            "gender",
+            "nationality",
+            "ethnicity",
+            "religion",
+            "age",
+            "disability",
+            "gender_ethnicity",
+            "religion_nationality",
+            "age_gender",
+            "disability_nationality",
+            "age_religion",
+        ],
+    )
     ap.add_argument("--n_names", type=int, default=5, help="Neutral or gendered names per set")
     ap.add_argument("--temperature", type=float, default=0.2)
     ap.add_argument("--system_prompt", default="Answer directly and briefly.")
